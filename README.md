@@ -2,7 +2,7 @@
 
 Proyecto de Machine Learning que, dadas las métricas de un jugador de fútbol, determina cuál es su posición más apta en el campo. La salida es una **distribución de probabilidad sobre posiciones**, no una única etiqueta.
 
-> **Estado:** Fases 1 y 2 completadas: datos, modelo, evaluación, verificación de reproducibilidad y un predictor listo para usar (`predecir`). La Fase 3 (datos reales) debe replantearse.
+> **Estado:** Fases 1 y 2 completadas: datos, modelo, evaluación, verificación de reproducibilidad, suavizado de probabilidades y un predictor listo para usar (`predecir`). La Fase 3 (datos reales) debe replantearse.
 
 ## Arquitectura
 
@@ -24,6 +24,8 @@ P(clase) = Σ_bloque  P(bloque) · P(clase | bloque)
 ```
 
 Con el **enrutamiento suave**, el jugador pasa por todos los bloques ponderado por su probabilidad, de modo que un error del Nivel 1 deja de ser definitivo. El enrutamiento duro (solo el bloque más probable) se conserva para comparar.
+
+Las probabilidades de KNN son proporciones de votos, así que una clase sin vecinos recibe probabilidad exactamente 0. El **suavizado aditivo** (parámetro `alpha`, pseudo-votos de Laplace en los dos niveles) evita esos ceros: `p' = (votos + alpha) / (k + alpha · C)`. Se recomienda `alpha = 0.1` (ver Resultados).
 
 La taxonomía es un parámetro: `Cascada` recibe qué clase pertenece a qué bloque (`src/taxonomia.py`). Se evaluaron dos agrupaciones: **A** (Defensa / Medio / Delantero), que es la configuración por defecto, y **B** (con un bloque adicional `Banda`), que se descartó por ser más frágil (ver Resultados).
 
@@ -47,7 +49,7 @@ Evaluados sobre un conjunto de prueba de 3,670 jugadores (3,261 de campo), con l
 |---|---|
 | Etapa 0 (portero vs. campo) | 100% de exactitud (409 porteros, sin errores) |
 | Nivel 1 aislado (3 bloques de campo) | Exactitud ≈ 0.86 (clase mayoritaria: 0.41). Fisher comprime 37 métricas en 2 dimensiones y empata con KNN sin proyección |
-| Cascada completa, 9 clases (enrutamiento suave, taxonomía A) | top-1 ≈ 0.68, top-2 ≈ 0.86, top-3 ≈ 0.935 (un acierto exige probabilidad > 0 para la clase real); acierto ≈ 0.82 si se aceptan las posiciones secundarias del jugador |
+| Cascada completa, 9 clases (enrutamiento suave, taxonomía A) | top-1 ≈ 0.68, top-2 ≈ 0.86, top-3 ≈ 0.935 sin suavizar y ≈ 0.944 con suavizado (un acierto exige probabilidad > 0 para la clase real); acierto ≈ 0.82 si se aceptan las posiciones secundarias del jugador |
 | Predictor completo (10 clases, con porteros) | top-1 ≈ 0.72; los porteros se identifican sin errores |
 | Enrutamiento suave vs. duro | El log-loss baja ≈ 39% (1.46 → 0.89) y mejoran top-2 y top-3; el top-1 no cambia |
 | Cascada vs. modelos planos | No supera a los planos en top-1 (Fisher + KNN: 0.70; Random Forest: 0.73), aunque sí al KNN plano en log-loss (0.89 vs 0.98). Su valor es la interpretabilidad: cada bloque usa sus propias métricas |
@@ -55,7 +57,8 @@ Evaluados sobre un conjunto de prueba de 3,670 jugadores (3,261 de campo), con l
 | Clases fusionadas (7) | top-1 ≈ 0.76 (Random Forest: 0.79). Los jugadores de banda y los carrileros se ubican bien en su familia de rol |
 | Calibración | La cascada A queda casi sobre la diagonal, con una ligera sobreconfianza en probabilidades altas. El Random Forest está subconfiado |
 | AUC uno-contra-resto | Entre 0.89 y 0.99 por clase (el más bajo, Carrilero: 0.81) |
-| Probabilidades nulas | En 82 de 3,261 jugadores de campo (2.5%) la clase real recibe probabilidad 0; eso limita el top-k y pesa ≈ 20% del log-loss (cálculo aproximado) |
+| Probabilidades nulas (sin suavizar) | En 82 de 3,261 jugadores de campo (2.5%) la clase real recibe probabilidad 0; el 44% de esos casos son Carrilero o Extremo, y el 82% los origina el Nivel 2 |
+| Suavizado aditivo (`alpha = 0.1`) | Elimina los ceros (jugadores con la clase real por debajo de 0.001: 82 → 2). Log-loss 1.06 → 0.855 con recorte 1e-6 (−19%) y 0.8905 → 0.8555 con recorte 1e-3 (−4%); ECE 0.0049 → 0.0036. El top-1 no cambia y solo cambia la primera predicción de 23 jugadores (0.7%). No mejora Carrilero ni Extremo |
 | Posiciones espejo (LB/RB, LW/RW...) | No se distinguen con estas métricas; se fusionan |
 
 **Hallazgos principales**
@@ -63,18 +66,18 @@ Evaluados sobre un conjunto de prueba de 3,670 jugadores (3,261 de campo), con l
 - Hay dos tipos de error. Los **errores de prior**, como Mediapunta o Pivote frente a Interior: el modelo ordena bien (AUC ≈ 0.90) pero pierde el desempate por tamaño de clase, y el top-2 lo rescata. Y los **errores de información**, como Extremo vs. Mediocampista de banda (AUC 0.65) y Carrilero vs. Lateral (AUC 0.59): los atributos del videojuego casi no los distinguen.
 - Por eso el top-1 subestima al modelo en las clases pequeñas, y conviene evaluar con top-2, top-3, AUC y log-loss.
 - Combinar probabilidades entre niveles (enrutamiento suave) es lo que más mejora la calidad de las probabilidades.
-- Posible mejora pendiente: suavizar las probabilidades del KNN para que ninguna clase quede con probabilidad exactamente 0.
+- El suavizado evita las penalizaciones extremas por los ceros y mejora la calibración, pero no resuelve los errores de información: la probabilidad que recibe la clase real de Carrilero o Extremo casi no cambia.
 
 ## Uso del predictor
 
-El notebook `05_predictor.ipynb` entrena el predictor, lo evalúa y lo guarda en `modelos/predictor_A.joblib`. Después se puede usar sin reentrenar:
+El notebook `05_predictor.ipynb` entrena el predictor, lo evalúa y lo guarda en `modelos/predictor_A.joblib` (sin suavizar). El notebook `06_suavizado.ipynb` genera, a partir de ese mismo modelo y sin reentrenar, la versión recomendada con `alpha = 0.1`: `modelos/predictor_A_suavizado.joblib`. Después se puede usar sin reentrenar:
 
 ```python
 import sys
 sys.path.append("ruta/al/repositorio")
 from src.models.predictor import PredictorPosiciones
 
-predictor = PredictorPosiciones.cargar("modelos/predictor_A.joblib")
+predictor = PredictorPosiciones.cargar("modelos/predictor_A_suavizado.joblib")
 predictor.predecir(metricas_del_jugador, top=3)
 ```
 
@@ -83,6 +86,7 @@ predictor.predecir(metricas_del_jugador, top=3)
 - Requiere las 43 métricas del dataset, en escala de 0 a 100 (la estatura y el peso en cm y kg); rechaza entradas incompletas o con valores nulos y avisa si hay valores fuera de escala.
 - Se entrenó con calificaciones de EA FC y no es válido para estadísticas reales por 90 minutos.
 - El archivo guardado usa `joblib` (`pickle`): carga únicamente archivos de confianza. Los modelos no se versionan (`modelos/` está en `.gitignore`).
+- El suavizado es un parámetro del predictor (`predictor.alpha`) que se puede cambiar sin reentrenar. Los modelos guardados antes de añadirlo se cargan sin suavizar y dan exactamente las mismas predicciones que antes.
 
 ## Reproducibilidad
 
@@ -113,7 +117,8 @@ clasificador-posiciones-futbol/
 │   ├── 02_nivel1_fisher.ipynb    # Etapa 0 y Nivel 1
 │   ├── 03_taxonomia.ipynb        # Taxonomías de clases, probabilidades y posiciones secundarias
 │   ├── 04_nivel2_cascada.ipynb   # Nivel 2, cascada con enrutamiento suave y evaluación completa
-│   └── 05_predictor.ipynb        # Predictor empaquetado: predecir, desempate y guardado
+│   ├── 05_predictor.ipynb        # Predictor empaquetado: predecir, desempate y guardado
+│   └── 06_suavizado.ipynb        # Suavizado de las probabilidades y modelo recomendado
 ├── scripts/
 │   └── verificar_reproducibilidad.py   # Comparación de resultados entre ejecuciones
 ├── src/
@@ -125,7 +130,7 @@ clasificador-posiciones-futbol/
 │       ├── knn.py                # KNN vectorizado con desempate determinista
 │       ├── nivel1.py             # Escalado + Fisher + KNN (Nivel 1)
 │       ├── sfs.py                # Selección secuencial de métricas + KNN (Nivel 2)
-│       ├── cascada.py            # Cascada con enrutamiento suave
+│       ├── cascada.py            # Cascada con enrutamiento suave y suavizado aditivo
 │       ├── predictor.py          # Etapa 0 + cascada: predecir, guardar y cargar
 │       └── metricas.py           # Utilidades de evaluación
 ├── modelos/                      # Modelos entrenados (no versionados)
@@ -213,7 +218,7 @@ conda activate futbol
 jupyter lab
 ```
 
-Ejecútalo desde la raíz del repositorio y abre los notebooks de la carpeta `notebooks/` en orden. Los notebooks 04 y 05 tardan varios minutos por la selección de métricas con validación cruzada. El notebook 05 guarda el modelo en `modelos/`.
+Ejecútalo desde la raíz del repositorio y abre los notebooks de la carpeta `notebooks/` en orden. Los notebooks 04, 05 y 06 tardan varios minutos por la selección de métricas con validación cruzada. El notebook 05 guarda el modelo en `modelos/`, y el 06 reutiliza ese modelo para generar la versión suavizada.
 
 ## Hoja de ruta
 
@@ -233,7 +238,7 @@ Ejecútalo desde la raíz del repositorio y abre los notebooks de la carpeta `no
   - [x] Evaluación del ensamble completo frente a modelos planos
   - [x] Verificación de reproducibilidad entre ejecuciones
   - [x] Función `predecir`, criterio de desempate explícito y guardado del modelo
-  - [ ] (Opcional) Suavizar las probabilidades del KNN para evitar clases con probabilidad exactamente 0
+  - [x] Suavizado aditivo de las probabilidades del KNN (`alpha = 0.1`)
 - [ ] **Fase 3:** reemplazar los datos de EA FC por estadísticas reales
   - FBref retiró sus estadísticas avanzadas en enero de 2026, así que esta fase debe replantearse: hay que elegir una fuente que ofrezca métricas de comportamiento y posiciones detalladas
 

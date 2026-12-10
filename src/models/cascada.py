@@ -71,23 +71,45 @@ class Cascada:
                     print(f"    k = {self.nivel2_[b].k_} · {len(self.nivel2_[b].selected_)} métricas")
         return self
 
-    def predict_proba(self, X, ruta="suave"):
+    def componentes(self, X):
+        """Probabilidades de cada nivel por separado (proporciones de votos de KNN):
+        P1 (n x bloques) y un diccionario bloque -> P2 (n x clases del bloque).
+        Permite recombinarlas con distintos suavizados sin recalcular los vecinos."""
         X = np.asarray(X, dtype=float)
         P1 = self.nivel1_.predict_proba(X)
+        P2 = {b: self.nivel2_[b].predict_proba(X) for b in self.nivel1_.classes_}
+        return P1, P2
+
+    def combinar(self, P1, P2, ruta="suave", alpha1=0.0, alpha2=0.0):
+        """P(clase) = sum_b P(b) * P(clase | b).
+
+        alpha1 y alpha2 son pseudo-votos aditivos (suavizado de Laplace) que se añaden
+        a cada clase en el Nivel 1 y en el Nivel 2: p' = (votos + alpha) / (k + alpha * C).
+        Con alpha = 0 no hay suavizado y ninguna clase queda protegida de la probabilidad 0."""
         if ruta == "dura":
             duro = np.zeros_like(P1)
             duro[np.arange(len(P1)), P1.argmax(axis=1)] = 1.0
             P1 = duro
-        elif ruta != "suave":
+        elif ruta == "suave":
+            if alpha1 > 0:
+                P1 = (P1 * self.k1_ + alpha1) / (self.k1_ + alpha1 * P1.shape[1])
+        else:
             raise ValueError("ruta debe ser 'suave' o 'dura'")
 
-        P = np.zeros((len(X), len(self.classes_)))
+        P = np.zeros((len(P1), len(self.classes_)))
         for j, b in enumerate(self.nivel1_.classes_):
             modelo = self.nivel2_[b]
-            P2 = modelo.predict_proba(X)
+            P2b = P2[b]
+            k = getattr(modelo, "k_", None)
+            if alpha2 > 0 and k is not None:
+                P2b = (P2b * k + alpha2) / (k + alpha2 * P2b.shape[1])
             for i, c in enumerate(modelo.classes_):
-                P[:, self.col_[c]] += P1[:, j] * P2[:, i]
+                P[:, self.col_[c]] += P1[:, j] * P2b[:, i]
         return P
+
+    def predict_proba(self, X, ruta="suave", alpha1=0.0, alpha2=0.0):
+        P1, P2 = self.componentes(X)
+        return self.combinar(P1, P2, ruta, alpha1, alpha2)
 
     def predict(self, X, ruta="suave"):
         return np.array(self.classes_)[self.predict_proba(X, ruta).argmax(axis=1)]

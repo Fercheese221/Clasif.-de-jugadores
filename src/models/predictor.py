@@ -30,17 +30,28 @@ DESEMPATES = ("frecuencia", "orden")
 
 
 class PredictorPosiciones:
-    def __init__(self, taxonomia="A", desempate="frecuencia", sfs_kwargs=None, seed=42):
+    # Respaldo para modelos guardados antes de añadir el suavizado: sin suavizar.
+    # (Un objeto cargado de un archivo antiguo no tiene este atributo en su estado
+    # y toma este valor, de modo que sus predicciones no cambian.)
+    alpha = 0.0
+
+    def __init__(self, taxonomia="A", desempate="frecuencia", sfs_kwargs=None, seed=42, alpha=0.0):
         """
         taxonomia : "A" o "B" (agrupación de clases en bloques; ver src/taxonomia.py).
         desempate : cómo se resuelven los empates exactos de probabilidad al ordenar
             las posiciones. "frecuencia": gana la clase más frecuente en el
             entrenamiento. "orden": gana la que aparece primero en ORDEN.
+        alpha : pseudo-votos del suavizado aditivo (Laplace) en los dos niveles de la
+            cascada. 0 = sin suavizar. El notebook 06 recomienda 0.1. Se puede
+            cambiar después del entrenamiento (predictor.alpha = 0.1) sin reentrenar.
         """
         if desempate not in DESEMPATES:
             raise ValueError(f"desempate debe ser uno de {DESEMPATES}")
+        if alpha < 0:
+            raise ValueError("alpha no puede ser negativo")
         self.taxonomia = taxonomia
         self.desempate = desempate
+        self.alpha = alpha
         self.sfs_kwargs = dict(n_splits=3, max_features=15) if sfs_kwargs is None else dict(sfs_kwargs)
         self.seed = seed
 
@@ -126,7 +137,8 @@ class PredictorPosiciones:
         i_true = list(self.gate_.classes_).index(True)
         p_portero = self.gate_.predict_proba(Xp[self.columnas_portero_])[:, i_true]
 
-        P_campo = self.cascada_.predict_proba(Xp[self.columnas_campo_].to_numpy(float), ruta="suave")
+        P_campo = self.cascada_.predict_proba(Xp[self.columnas_campo_].to_numpy(float), ruta="suave",
+                                              alpha1=self.alpha, alpha2=self.alpha)
         P = np.hstack([(1.0 - p_portero)[:, None] * P_campo, p_portero[:, None]])
         return pd.DataFrame(P, index=Xp.index, columns=CLASES)
 
@@ -159,6 +171,8 @@ class PredictorPosiciones:
     def guardar(self, ruta):
         ruta = Path(ruta)
         ruta.parent.mkdir(parents=True, exist_ok=True)
+        if hasattr(self, "metadatos_"):
+            self.metadatos_["alpha"] = self.alpha
         joblib.dump(self, ruta, compress=3)
         return ruta
 
