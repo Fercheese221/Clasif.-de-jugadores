@@ -2,7 +2,7 @@
 
 Proyecto de Machine Learning que, dadas las métricas de un jugador de fútbol, determina cuál es su posición más apta en el campo. La salida es una **distribución de probabilidad sobre posiciones**, no una única etiqueta.
 
-> **Estado: versión 1.0.** Datos, modelo, evaluación, verificación de reproducibilidad, suavizado de probabilidades y un predictor listo para usar (`predecir`). El proyecto se cierra **sin validación con datos reales**: se entrenó y evaluó solo con calificaciones de un videojuego (ver [Limitaciones](#limitaciones)). La validación con datos reales queda documentada como trabajo futuro en [`docs/fase3_datos_reales.md`](docs/fase3_datos_reales.md).
+> **Estado: versión 1.0.** Datos, modelo, evaluación, verificación de reproducibilidad, suavizado de probabilidades y un predictor listo para usar (`predecir`). El proyecto se cierra **sin validación con datos reales**: se entrenó y evaluó solo con calificaciones de un videojuego (ver [Limitaciones](#limitaciones)). 
 
 ## Arquitectura
 
