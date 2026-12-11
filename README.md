@@ -2,7 +2,7 @@
 
 Proyecto de Machine Learning que, dadas las métricas de un jugador de fútbol, determina cuál es su posición más apta en el campo. La salida es una **distribución de probabilidad sobre posiciones**, no una única etiqueta.
 
-> **Estado:** Fases 1 y 2 completadas: datos, modelo, evaluación, verificación de reproducibilidad, suavizado de probabilidades y un predictor listo para usar (`predecir`). La Fase 3 (datos reales) debe replantearse.
+> **Estado: versión 1.0.** Datos, modelo, evaluación, verificación de reproducibilidad, suavizado de probabilidades y un predictor listo para usar (`predecir`). El proyecto se cierra **sin validación con datos reales**: se entrenó y evaluó solo con calificaciones de un videojuego (ver [Limitaciones](#limitaciones)). La validación con datos reales queda documentada como trabajo futuro en [`docs/fase3_datos_reales.md`](docs/fase3_datos_reales.md).
 
 ## Arquitectura
 
@@ -27,7 +27,7 @@ Con el **enrutamiento suave**, el jugador pasa por todos los bloques ponderado p
 
 Las probabilidades de KNN son proporciones de votos, así que una clase sin vecinos recibe probabilidad exactamente 0. El **suavizado aditivo** (parámetro `alpha`, pseudo-votos de Laplace en los dos niveles) evita esos ceros: `p' = (votos + alpha) / (k + alpha · C)`. Se recomienda `alpha = 0.1` (ver Resultados).
 
-La taxonomía es un parámetro: `Cascada` recibe qué clase pertenece a qué bloque (`src/taxonomia.py`). Se evaluaron dos agrupaciones: **A** (Defensa / Medio / Delantero), que es la configuración por defecto, y **B** (con un bloque adicional `Banda`), que se descartó por ser más frágil (ver Resultados).
+La taxonomía es un parámetro: `Cascada` recibe qué clase pertenece a qué bloque (`src/taxonomia.py`). Se evaluaron dos agrupaciones: **A** (Defensa / Medio / Delantero), que es la configuración por defecto, y **B** (con un bloque adicional `Banda`), que se descartó por ser más frágil.
 
 Fisher, KNN, SFS y la cascada están implementados desde cero con NumPy/SciPy (`src/models/`) y validados contra scikit-learn.
 
@@ -39,7 +39,7 @@ Para validar la arquitectura se usa el dataset de **EA Sports FC 24** (Kaggle):
 
 El archivo original contiene varias versiones del juego, por lo que un mismo jugador aparece repetido (unas 180,000 filas). El preprocesamiento conserva un único registro por jugador, lo que deja **18,350 jugadores** y **43 métricas** de entrada (atributos en escala de 0 a 100, más estatura y peso).
 
-Las etiquetas de EA FC son calificaciones de un videojuego, no comportamiento real en el campo. Esto limita lo que se puede distinguir (ver Resultados).
+Las etiquetas de EA FC son calificaciones de un videojuego, no comportamiento real en el campo. Esto limita lo que se puede distinguir (ver Resultados y Limitaciones). Los datos no se incluyen en el repositorio (ver [Datos y licencias](#datos-y-licencias)).
 
 ## Resultados hasta ahora
 
@@ -67,6 +67,17 @@ Evaluados sobre un conjunto de prueba de 3,670 jugadores (3,261 de campo), con l
 - Por eso el top-1 subestima al modelo en las clases pequeñas, y conviene evaluar con top-2, top-3, AUC y log-loss.
 - Combinar probabilidades entre niveles (enrutamiento suave) es lo que más mejora la calidad de las probabilidades.
 - El suavizado evita las penalizaciones extremas por los ceros y mejora la calibración, pero no resuelve los errores de información: la probabilidad que recibe la clase real de Carrilero o Extremo casi no cambia.
+
+## Limitaciones
+
+Lo que este proyecto **demuestra** es que la arquitectura funciona como método sobre un sustituto de los datos reales: probabilidades bien calibradas, un enrutamiento suave que mejora la calidad de las probabilidades y resultados reproducibles. Lo que **no demuestra**:
+
+- **No se validó con datos reales.** Las métricas de entrada son calificaciones de un videojuego (escala de 0 a 100), no estadísticas de rendimiento. El modelo solo es válido para esa escala y no debe usarse como herramienta de ojeo ni de decisión real.
+- **No se sabe si las métricas de comportamiento real separan los roles que EA FC no separa** (Carrilero vs. Lateral, Extremo vs. Mediocampista de banda). Es una hipótesis abierta, no una conclusión.
+- **Una sola partición de entrenamiento y prueba**, sin intervalos de confianza (no se calcularon). Las diferencias de 1 a 2 puntos entre modelos no son concluyentes, y las cifras por clase pequeña son especialmente imprecisas.
+- **La selección de métricas por SFS no es única** cuando hay candidatas casi empatadas (se observó en la taxonomía B): no debe sobreinterpretarse qué métricas "definen" cada rol.
+- **La taxonomía depende de las etiquetas de EA FC**, que son en parte convencionales; muchos jugadores reales ocupan varias posiciones.
+- **El predictor requiere las 43 métricas** del dataset, en escala de 0 a 100.
 
 ## Uso del predictor
 
@@ -110,7 +121,7 @@ python scripts/verificar_reproducibilidad.py comparar resultados/run1 resultados
 ```
 clasificador-posiciones-futbol/
 ├── data/
-│   ├── raw/          # Datos crudos descargados de Kaggle (no versionados)
+│   ├── raw/          # Datos crudos descargados (no versionados)
 │   └── processed/    # jugadores_procesados.csv y posiciones_jugadores.csv (no versionados)
 ├── notebooks/
 │   ├── 01_exploracion.ipynb      # Análisis exploratorio
@@ -120,7 +131,7 @@ clasificador-posiciones-futbol/
 │   ├── 05_predictor.ipynb        # Predictor empaquetado: predecir, desempate y guardado
 │   └── 06_suavizado.ipynb        # Suavizado de las probabilidades y modelo recomendado
 ├── scripts/
-│   └── verificar_reproducibilidad.py   # Comparación de resultados entre ejecuciones
+│   ├── verificar_reproducibilidad.py   # Comparación de resultados entre ejecuciones
 ├── src/
 │   ├── taxonomia.py              # Posiciones -> clases finales -> bloques
 │   ├── data/
@@ -136,6 +147,7 @@ clasificador-posiciones-futbol/
 ├── modelos/                      # Modelos entrenados (no versionados)
 ├── resultados/                   # Salidas de la verificación (no versionadas)
 ├── environment.yml
+├── LICENSE
 └── README.md
 ```
 
@@ -239,9 +251,19 @@ Ejecútalo desde la raíz del repositorio y abre los notebooks de la carpeta `no
   - [x] Verificación de reproducibilidad entre ejecuciones
   - [x] Función `predecir`, criterio de desempate explícito y guardado del modelo
   - [x] Suavizado aditivo de las probabilidades del KNN (`alpha = 0.1`)
-- [ ] **Fase 3:** reemplazar los datos de EA FC por estadísticas reales
-  - FBref retiró sus estadísticas avanzadas en enero de 2026, así que esta fase debe replantearse: hay que elegir una fuente que ofrezca métricas de comportamiento y posiciones detalladas
+- [x] **Fase 3.0:** estudio de fuentes de datos reales
+- [ ] **Fase 3:** validación con datos reales — *no realizada; trabajo futuro*
+
+## Trabajo futuro: validación con datos reales
+
+La pregunta abierta es si las métricas de comportamiento real separan los roles que EA FC no separa. FBref retiró sus estadísticas avanzadas en enero de 2026, así que la fuente candidata es **StatsBomb Open Data**, cuyas alineaciones indican la posición de cada jugador y se mapean sin pérdida a las clases del modelo. Esto se dejó como trabajo futuro debido a las limitaciones para usar los datos (licencias).
+
+Otras mejoras posibles: intervalos de confianza por *bootstrap* de las métricas y recalibración del Random Forest como referencia más justa.
+
+## Datos y licencias
+
+- **EA Sports FC 24 (Kaggle).** Es el único dato con el que se entrenó y evaluó. Según la ficha del dataset (consultada en una copia, no en la propia página de Kaggle), los datos se extrajeron de sofifa.com y se declaran con licencia CC0. Esa licencia la declara quien subió el dataset y no resuelve por sí sola los derechos de EA o de SoFIFA sobre el contenido del juego; por eso **los datos no se incluyen en este repositorio**: cada persona los descarga de Kaggle con `make_dataset.py`.
 
 ## Licencia
 
-Por definir.
+El código se distribuye bajo licencia MIT (ver [`LICENSE`](LICENSE)). Los datos tienen sus propias condiciones, descritas arriba.
